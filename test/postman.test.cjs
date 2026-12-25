@@ -32,6 +32,44 @@ test('exports have distinct environments, blank credentials and Sandbox as the d
   assert.equal(flatten(local.item).filter(item => item.name.startsWith('Simulate')).length, webhookEventTypes.length);
 });
 
+test('saved 200 authentication status and list examples have exactly the documented keys', () => {
+  const items = flatten(read('postman/LegitApp-Developer-API.postman_collection.json').item);
+  function examples(requestName) {
+    const item = items.find(item => item.name === requestName);
+    assert(item, `Missing request: ${requestName}`);
+    const saved = item.response.filter(response => response.code === 200);
+    assert(saved.length > 0, `Missing 200 example: ${requestName}`);
+    return saved;
+  }
+
+  const statusKeys = [
+    'authentication_id', 'status', 'result', 'action_required', 'photo_request', 'token_cost', 'refunded',
+    'turnaround_minutes', 'expected_by', 'delayed', 'item', 'category_id', 'brand_id', 'model_id',
+    'user_custom_code', 'created_at', 'updated_at', 'completed_at', 'certificate_pdf_url',
+  ];
+  const photoRequestKeys = ['id', 'type', 'remark', 'required_parts', 'example_image_urls', 'photo_slots', 'requested_at'].sort();
+  for (const { name, body } of examples('Get authentication status')) {
+    const status = JSON.parse(body);
+    const keys = [...statusKeys];
+    if (Object.hasOwn(status, 'certificate_url')) keys.push('certificate_url');
+    assert.deepEqual(Object.keys(status).sort(), keys.sort(), name);
+    if (status.photo_request !== null) {
+      assert.deepEqual(Object.keys(status.photo_request).sort(), photoRequestKeys, `${name}: photo_request`);
+    }
+  }
+
+  const itemKeys = [
+    'authentication_id', 'status', 'result', 'action_required', 'item', 'token_cost', 'user_custom_code',
+    'created_at', 'updated_at', 'expected_by',
+  ].sort();
+  for (const { name, body } of examples('List authentications')) {
+    const list = JSON.parse(body);
+    assert.deepEqual(Object.keys(list).sort(), ['data', 'has_more', 'limit', 'offset'], name);
+    assert(Array.isArray(list.data), `${name}: data must be an array`);
+    for (const item of list.data) assert.deepEqual(Object.keys(item).sort(), itemKeys, `${name}: list item`);
+  }
+});
+
 for (const local of [false, true]) {
   test(`${local ? 'local example' : 'direct API'} collection runs through Newman with real scripts and isolated HTTP`, async () => {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'legitapp-postman-test-'));

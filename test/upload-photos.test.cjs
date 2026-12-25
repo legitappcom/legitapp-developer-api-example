@@ -196,6 +196,22 @@ test('returns server-side rejections and LOW_RESOLUTION warnings without exposin
   assert.deepEqual(output.rejected, [{ path: a, error_code: 'IMAGE_TOO_SMALL', message: 'The image resolution is too small.' }]);
 });
 
+test('reports an invalid response when registration omits a photo', async t => {
+  const mock = await fixture(t, {
+    onCall({ name, args, success }) {
+      if (name !== 'register_photos') return false;
+      success({ photos: [registered(args.file_names[1])], rejected: [] });
+      return true;
+    },
+  });
+  const files = await Promise.all(['omitted.png', 'reported.png'].map(name => mock.photo(name)));
+  const { code, output } = await mock.run(files);
+  assert.equal(code, 2);
+  assert(output.rejected.some(photo => photo.path === files[0] && photo.error_code === 'INVALID_RESPONSE'));
+  assert(!output.photos.some(photo => photo.path === files[0]));
+  assert.equal(mock.calls.length, 2);
+});
+
 test('retries registration once and only for TIMEOUT or INTERNAL_ERROR rejections', async t => {
   const mock = await fixture(t, {
     onCall({ name, args, calls, success }) {
@@ -238,11 +254,15 @@ test('401 exits with a key check message and no upload', async t => {
 });
 
 test('429 retries the same MCP call once using Retry-After', async t => {
+  let rateLimitedAt;
+  let retriedAt;
   const mock = await fixture(t, {
     onCall({ calls, res }) {
+      if (calls.length === 2) retriedAt = performance.now();
       if (calls.length !== 1) return false;
       res.statusCode = 429;
-      res.setHeader('Retry-After', '0');
+      res.setHeader('Retry-After', '1');
+      rateLimitedAt = performance.now();
       res.end(privateBody);
       return true;
     },
@@ -253,7 +273,38 @@ test('429 retries the same MCP call once using Retry-After', async t => {
   assert.equal(output.photos[0].path, file);
   assert.deepEqual(mock.calls[0], mock.calls[1]);
   assert.equal(mock.calls.length, 3);
+  const elapsed = retriedAt - rateLimitedAt;
+  assert(elapsed >= 990, `retried after ${elapsed} ms with Retry-After: 1`);
 });
+
+for (const failures of [1, 2]) {
+  test(`register_photos receiving HTTP 502 ${failures === 1 ? 'once recovers' : 'twice exits 2'} without reuploading`, async t => {
+    let remaining = failures;
+    const mock = await fixture(t, {
+      onCall({ name, res }) {
+        if (name !== 'register_photos' || remaining === 0) return false;
+        remaining -= 1;
+        res.statusCode = 502;
+        res.end(privateBody);
+        return true;
+      },
+    });
+    const files = await Promise.all(['a.png', 'b.png'].map(name => mock.photo(name)));
+    const { code, output } = await mock.run(files);
+    assert.deepEqual(mock.uploads.slice().sort(), ['photo-1.png', 'photo-2.png']);
+    assert.equal(mock.calls.length, 3);
+    assert.deepEqual(mock.calls[1], mock.calls[2]);
+    if (failures === 1) {
+      assert.equal(code, 0);
+      assert.deepEqual(output.photos.map(photo => photo.path), files);
+      assert.deepEqual(output.rejected, []);
+    } else {
+      assert.equal(code, 2);
+      assert.deepEqual(output.photos, []);
+      assert.deepEqual(output.rejected.map(photo => [photo.path, photo.error_code]), files.map(path => [path, 'ENDPOINT_ERROR']));
+    }
+  });
+}
 
 test('reports a storage failure for one file and registers the other', async t => {
   const mock = await fixture(t, {

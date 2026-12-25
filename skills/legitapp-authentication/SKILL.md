@@ -57,14 +57,16 @@ It prints one JSON object:
 | Exit code | Meaning |
 | --- | --- |
 | `0` | Every photo was uploaded. |
-| `1` | Some photos were rejected. Ask the user to replace those only. |
+| `1` | Some photos were not uploaded. Read each `error_code` in `rejected`. |
 | `2` | The upload stopped early, for example because of the setup. Read the message. Photos listed in `photos` can still be used. |
+
+For `IMAGE_INVALID`, `IMAGE_TOO_SMALL`, `IMAGE_TOO_LARGE` and `FILE_UNREADABLE`, ask the user for another file. For any other code, the photo itself may be fine: run the script again with only those paths.
 
 Use the script instead of `create_photo_uploads`, which requires you to copy long form fields by hand.
 
 **You have public image URLs.** Call `import_photos_from_urls`, up to 6 URLs per call.
 
-**You have neither.** Call `create_upload_link` and send the link to the user. They choose the item and upload the photos on that page, and the account is charged when they submit. Tell them the cost note in `billing_note` first. Then go to step 5.
+**You have neither.** Call `create_upload_link` and send the link to the user. They choose the item and upload the photos on that page. The account is charged when they submit, and the cheapest standard turnaround applies. Before you send the link, tell the user this, give the `token_cost` options from `get_requirements` if you know the item, and get a clear yes. Then go to step 5.
 
 If a photo has the `LOW_RESOLUTION` warning, ask for the original once. If the user does not have it, you can continue.
 
@@ -93,9 +95,10 @@ After the developer key is rotated, call `events/subscribe` again immediately wi
 
 When `status` is:
 
+- **`awaiting_upload`**: the user has not submitted photos through the link yet. If `expires_at` has passed, offer a new link.
 - **`checker_pending`**: the review is in progress.
 - **`user_pending`**: check `action_required`.
-  - `upload_photos`: ask the user for the photos described in `photo_request`, upload them as in step 3, then call `add_photos` with the `photo_request.id`. There is no extra charge.
+  - `upload_photos`: ask the user for the photos described in `photo_request`, upload them with the script or from public URLs as in step 3, then call `add_photos` with the `photo_request.id`. There is no extra charge. Never create a new upload link for extra photos: it starts a second, paid authentication. If you cannot get the files or public URLs and the authentication came from an upload link, ask the user to open the same link again before it expires.
   - `unsupported_request`: the authenticators asked for a video, which cannot be sent here. Ask the user to contact LegitApp.
 - **`completed`**: report the result.
 - **`cancelled`**: tell the user that no result will be given.

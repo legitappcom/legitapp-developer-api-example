@@ -85,9 +85,11 @@ function retryDelay(header) {
 }
 
 async function callTool(url, secret, name, args) {
+  const register = name === 'register_photos';
   const options = {
     method: 'POST',
-    redirect: 'error',
+    // Reject redirect responses without treating them as connection failures.
+    redirect: 'manual',
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',
@@ -109,34 +111,47 @@ async function callTool(url, secret, name, args) {
     }),
   };
 
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  let retryRateLimit = true;
+  let retryTransient = register;
+  for (;;) {
     // Registration can spend up to 60 seconds inspecting the batch on the server.
-    const signal = AbortSignal.timeout(name === 'register_photos' ? 65_000 : 30_000);
+    const signal = AbortSignal.timeout(register ? 65_000 : 30_000);
     let response;
+    let reply;
+    let transientError;
     try {
       response = await fetch(url, { ...options, signal });
-    } catch {
-      if (signal.aborted) throw failure('TIMEOUT', 'The MCP request timed out.', true);
-      throw failure('ENDPOINT_ERROR', 'Could not reach the MCP endpoint without a redirect.', true);
+      if (response.ok) reply = await response.json();
+    } catch (error) {
+      if (signal.aborted) {
+        transientError = failure('TIMEOUT', response ? 'The MCP response timed out.' : 'The MCP request timed out.', true);
+      } else if (!response) {
+        transientError = failure('ENDPOINT_ERROR', 'Could not reach the MCP endpoint without a redirect.', true);
+      } else if (register && ['UND_ERR_SOCKET', 'ECONNRESET'].includes(error.cause?.code)) {
+        transientError = failure('ENDPOINT_ERROR', 'Could not read the MCP response.', true);
+      } else {
+        throw badResponse();
+      }
     }
-    if (!response.ok) {
+    if (response && !response.ok) {
       void discard(response);
       if (response.status === 401) throw failure('UNAUTHORIZED', 'MCP rejected the developer key. Check LEGITAPP_DEVELOPER_SECRET.', true);
       if (response.status === 404) throw failure('NOT_FOUND', 'The MCP endpoint is not available. Check LEGITAPP_MCP_URL.', true);
       if (response.status === 429) {
-        if (attempt === 1) throw failure('TOO_MANY_REQUESTS', 'MCP is still rate limiting requests. Try again later.', true);
+        if (!retryRateLimit) throw failure('TOO_MANY_REQUESTS', 'MCP is still rate limiting requests. Try again later.', true);
+        retryRateLimit = false;
         await delay(retryDelay(response.headers.get('Retry-After')));
         continue;
       }
-      throw failure('ENDPOINT_ERROR', `MCP returned HTTP ${response.status}.`, true);
+      transientError = failure('ENDPOINT_ERROR', `MCP returned HTTP ${response.status}.`, true);
+      if (response.status < 500 || response.status >= 600) throw transientError;
     }
 
-    let reply;
-    try {
-      reply = await response.json();
-    } catch {
-      if (signal.aborted) throw failure('TIMEOUT', 'The MCP response timed out.', true);
-      throw badResponse();
+    if (transientError) {
+      if (!retryTransient) throw transientError;
+      retryTransient = false;
+      await delay(1000);
+      continue;
     }
     if (reply?.error) throw failure('JSON_RPC_ERROR', 'MCP returned a JSON-RPC error.', true);
     if (reply?.jsonrpc !== '2.0' || reply.id !== 1 || !reply.result) throw badResponse();
@@ -177,7 +192,7 @@ async function uploadPhoto(photo, grant, secret) {
     for (const [key, value] of fields) form.append(key, value);
     form.append('file', new Blob([data], { type: mimeType }), mimeType === 'image/png' ? 'photo.png' : 'photo.jpg');
 
-    const signal = AbortSignal.timeout(30_000);
+    const signal = AbortSignal.timeout(120_000);
     const response = await fetch(url, { method: 'POST', body: form, redirect: 'error', signal }).catch(() => {
       if (signal.aborted) throw failure('TIMEOUT', 'The storage upload timed out.');
       throw failure('UPLOAD_FAILED', 'Could not upload the photo to storage.');
@@ -216,17 +231,11 @@ async function registerBatch(files, tool) {
   return retry;
 }
 
-async function processBatch(batch, tool, secret, privateValues) {
+async function processBatch(batch, tool, secret) {
   const { uploads } = await tool('create_photo_uploads', { files: batch.map(photo => ({ mime_type: photo.mimeType })) });
   if (!Array.isArray(uploads) || uploads.length !== batch.length
     || !uploads.every(grant => typeof grant?.file_name === 'string' && grant.file_name)
     || new Set(uploads.map(grant => grant.file_name)).size !== uploads.length) throw badResponse();
-
-  for (const { form_fields } of uploads) {
-    for (const [key, value] of Object.entries(form_fields ?? {})) {
-      if (/policy|signature|accesskeyid|security.token/i.test(key) && typeof value === 'string' && value) privateValues.add(value);
-    }
-  }
 
   for (let i = 0; i < batch.length; i += uploadConcurrency) {
     await Promise.all(batch.slice(i, i + uploadConcurrency).map((photo, offset) => uploadPhoto(photo, uploads[i + offset], secret)));
@@ -236,7 +245,7 @@ async function processBatch(batch, tool, secret, privateValues) {
   await registerBatch(retry, tool);
 }
 
-async function run(files, secret, privateValues) {
+async function run(files, secret) {
   if (!secret || /\s/.test(secret)) throw failure('CONFIGURATION_ERROR', 'Set a valid LEGITAPP_DEVELOPER_SECRET in the environment.', true);
   const url = safeUrl(process.env.LEGITAPP_MCP_URL ?? 'https://mcp.legitapp.com/mcp');
   if (!url || containsValue(url.href, secret)) {
@@ -257,7 +266,7 @@ async function run(files, secret, privateValues) {
   for (let i = 0; i < valid.length; i += batchSize) {
     const batch = valid.slice(i, i + batchSize);
     try {
-      await processBatch(batch, tool, secret, privateValues);
+      await processBatch(batch, tool, secret);
     } catch (error) {
       if (error.endpoint !== false) throw error;
       for (const file of batch) if (!file.result) reject(file, error);
@@ -270,7 +279,6 @@ const help = args.length === 1 && args[0] === '--help';
 const invalidArgs = !args.length || args.some(arg => !arg || arg.startsWith('--'));
 const files = invalidArgs ? [] : args.map(path => ({ path }));
 const secret = process.env.LEGITAPP_DEVELOPER_SECRET;
-const privateValues = new Set(secret ? [secret] : []);
 
 let fatal;
 if (help) console.error(usage);
@@ -278,7 +286,7 @@ else if (invalidArgs) {
   fatal = failure('USAGE_ERROR', usage, true);
 } else {
   try {
-    await run(files, secret, privateValues);
+    await run(files, secret);
   } catch (error) {
     fatal = error.endpoint === true ? error : failure('ENDPOINT_ERROR', 'The photo upload could not be completed.', true);
   }
@@ -287,17 +295,12 @@ else if (invalidArgs) {
 const output = { photos: [], rejected: [] };
 for (const file of files) {
   if (!file.result) reject(file, fatal);
-  const { result } = file;
-  if (result.image_url && [...privateValues].some(value => containsValue(result.image_url, value))) {
-    reject(file, failure('INVALID_RESPONSE', 'The server did not return a public image URL.'));
-  }
-  let path = file.path;
-  for (const value of privateValues) path = path.replaceAll(value, '[redacted]');
-  if (file.result.error_code) {
-    output.rejected.push({ path, ...file.result });
-    console.error(`${JSON.stringify(path)}: ${file.result.message}`);
+  const { path, result } = file;
+  if (result.error_code) {
+    output.rejected.push({ path, ...result });
+    console.error(`${JSON.stringify(path)}: ${result.message}`);
   } else {
-    output.photos.push({ path, ...file.result });
+    output.photos.push({ path, ...result });
   }
 }
 
