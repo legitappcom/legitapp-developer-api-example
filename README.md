@@ -1,9 +1,10 @@
 # LegitApp Developer API integration examples
 
-Try the LegitApp Developer API directly with Postman, or run the TypeScript/Express example to see API calls and webhook handling in an application. Both Server API and Web Submission workflows are included.
+Try the LegitApp Developer API directly with Postman, or run the TypeScript/Express example to see API calls and webhook handling in an application. Both Server API and Web Submission workflows are included, along with a skill for AI agents.
 
 - [Server API guide](https://docs.legitapp.com/)
 - [Web Submission guide](https://docs.legitapp.com/web-submission/overview)
+- [AI agent (MCP) guide](https://docs.legitapp.com/ai-agents/mcp-server)
 - [Postman testing instructions](postman/README.md)
 
 ## Try the API directly with Postman
@@ -23,6 +24,22 @@ The collection defaults to Sandbox. When ready to use live authentications, impo
 | Production | `https://developer-api.legitapp.com/v1` |
 
 The [local example collection](postman/LegitApp-Local-Example.postman_collection.json) is separate: its routes call the example application described below.
+
+## Use LegitApp from an AI agent
+
+The [LegitApp authentication skill](skills/legitapp-authentication/SKILL.md) teaches an AI agent to collect the right photos, confirm the cost, submit an authentication and report the result. It works with the LegitApp MCP server.
+
+1. Connect your agent to the MCP server. See the [AI agent guide](https://docs.legitapp.com/ai-agents/mcp-server).
+2. Copy the `skills/legitapp-authentication` folder into your agent's skills folder.
+3. Set `LEGITAPP_DEVELOPER_SECRET` in the agent's environment. For Sandbox, also set `LEGITAPP_MCP_URL` to `https://mcp-a7zu.legitapp.com/mcp`.
+
+The skill includes a script that uploads photo files. It needs Node.js 18 or later and has no dependencies:
+
+```bash
+node skills/legitapp-authentication/scripts/upload-photos.mjs photo1.jpg photo2.jpg
+```
+
+The script uploads photos only. It does not submit an authentication or spend tokens.
 
 ## Run the TypeScript example
 
@@ -60,7 +77,9 @@ Browse categories, brands and models, select an authentication set and turnaroun
 
 The submission body uses `authentication_set_id`, `turnaround_time_id` and `images`. Type definitions in [src/types.ts](src/types.ts) follow the current API. Authentication IDs remain strings, including leading zeros.
 
-Completion is asynchronous. Receive checker messages, additional-photo requests and results through webhooks. After a current additional-photo request, upload the requested views and submit them using the additional-photo endpoint. There is no text-reply API.
+To retry a submission safely, call the API with an `Idempotency-Key` header. Send `expected_token_cost` to reject the submission if the price has changed. The direct Postman collection shows both. The local example forwards the body field but not the header.
+
+Completion is asynchronous. Receive checker messages, additional-photo requests and results through webhooks, or read the current state from `GET /authentication/:id/status`. After a current additional-photo request, upload the requested views and submit them using the additional-photo endpoint. There is no text-reply API.
 
 ### Web Submission
 
@@ -72,7 +91,7 @@ The returned `authentication_intent_id` becomes the authentication ID after succ
 
 ### Authentication details, PDFs and cancellation
 
-- **Details:** current API lookups return same-account Authentic/Replica cases, including App submissions. Pending, Inconclusive or unavailable cases can return `404`. Look up by authentication ID, tag ID or custom code.
+- **Details:** current API lookups return same-account Authentic/Replica cases, including App submissions. Pending, Inconclusive or unavailable cases can return `404`; use the status endpoint for them. Look up by authentication ID, tag ID or custom code.
 - **PDF:** use a completed Authentic/Replica authentication owned by the same account, including an App submission. Generate the PDF or reuse the existing current PDF. This endpoint does not force renewal/regeneration. Reading details does not generate a PDF, so `certificate_pdf_url` can be null.
 - **Certificate webpage:** `certificate_url` is distinct from the PDF URL. It is optional and is included for Authentic/Replica results in Production; Sandbox omits it.
 - **Cancellation:** the case must be `user_pending`, owned by the account, and have an outstanding additional-photo request within the 30-day cancellation window. Eligible App submissions qualify too. The refund occurs once. API cancellation does not emit `authentication.cancelled`; that event applies to administrator cancellation.
@@ -136,7 +155,7 @@ LegitApp currently does not sign webhook requests or include a dedicated verific
 npm test
 ```
 
-`npm test` compiles TypeScript, tests the HTTP proxy/webhook behavior, and runs both checked-in Postman collections through Newman using temporary loopback mock servers and placeholder credentials. It does not call Sandbox or Production, upload to real storage, generate a real PDF or spend account tokens. Live API and Portal delivery checks remain part of integration verification.
+`npm test` compiles TypeScript, tests the HTTP proxy/webhook behavior, tests the photo upload script, and runs both checked-in Postman collections through Newman using temporary loopback mock servers and placeholder credentials. It does not call Sandbox or Production, upload to real storage, generate a real PDF or spend account tokens. Live API and Portal delivery checks remain part of integration verification.
 
 The collections, environments and webhook fixtures in [postman/](postman/) are ready to import. To maintain a collection, edit its JSON file directly or update it in Postman and export it as Collection v2.1. Keep credentials blank in shared environment files.
 
@@ -147,5 +166,6 @@ src/server.ts                Environment validation and server startup
 src/app.ts                   API proxy routes and webhook switch
 src/types.ts                 Current request and webhook types
 postman/                     Direct/local collections, environments and fixtures
-test/                        HTTP integration and Newman tests
+skills/                      Skill for AI agents and its photo upload script
+test/                        HTTP integration, Newman and upload script tests
 ```

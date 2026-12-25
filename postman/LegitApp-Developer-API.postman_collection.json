@@ -909,6 +909,11 @@
                 "key": "Content-Type",
                 "value": "application/json",
                 "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_key}}",
+                "type": "text"
               }
             ],
             "url": {
@@ -920,10 +925,10 @@
                 "authentication"
               ]
             },
-            "description": "Creates an authentication and saves authentication_id as a string. Set matching catalog IDs, choose a turnaround time and upload all required views first. Completion is asynchronous; use webhooks to track it.",
+            "description": "Creates an authentication and saves authentication_id. Set matching catalog IDs, choose a turnaround time and upload all required views first. A blank idempotency_key generates a key. A failed send keeps it for retrying the same submission. A 201 clears it. Clear it before sending a different submission. Leave expected_token_cost blank to omit it. After PRICE_CHANGED, confirm the new cost and retry with the same key. Track completion with the status request or webhooks.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"authentication_set_id\": {{authentication_set_id}},\n  \"category_id\": {{category_id}},\n  \"brand_id\": {{brand_id}},\n  \"model_id\": {{model_id}},\n  \"turnaround_time_id\": {{turnaround_time_id}},\n  \"images\": {{images_json}},\n  \"user_custom_code\": {{user_custom_code_json}},\n  \"user_remark\": {{user_remark_json}}\n}",
+              "raw": "{\n  \"authentication_set_id\": {{authentication_set_id}},\n  \"category_id\": {{category_id}},\n  \"brand_id\": {{brand_id}},\n  \"model_id\": {{model_id}},\n  \"turnaround_time_id\": {{turnaround_time_id}},\n  \"images\": {{images_json}},\n  \"user_custom_code\": {{user_custom_code_json}},\n  \"user_remark\": {{user_remark_json}}{{expected_token_cost_json}}\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -962,6 +967,17 @@
                   "if (!Array.isArray(images) || !images.length || images.some(image => !image || !/^https?:\\/\\//.test(image.image_url || ''))) {",
                   "  throw new Error('Upload the required images first; images_json must be a non-empty JSON array of image objects.');",
                   "}",
+                  "",
+                  "const expectedCost = String(pm.environment.get('expected_token_cost') ?? '').trim();",
+                  "const tokenCost = Number(expectedCost);",
+                  "if (expectedCost && (!Number.isFinite(tokenCost) || tokenCost < 0)) {",
+                  "  throw new Error('expected_token_cost must be blank or a number greater than or equal to zero.');",
+                  "}",
+                  "pm.variables.set('expected_token_cost_json', expectedCost ? ',\\n  \"expected_token_cost\": ' + JSON.stringify(tokenCost) : '');",
+                  "",
+                  "const idempotencyKey = pm.environment.get('idempotency_key');",
+                  "if (!idempotencyKey) pm.environment.set('idempotency_key', pm.variables.replaceIn('{{$guid}}'));",
+                  "else if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(idempotencyKey)) throw new Error('idempotency_key must be 1 to 128 letters, numbers, underscores, periods, colons or hyphens.');",
                   "} catch (error) {",
                   "  console.error(error.message);",
                   "  pm.execution.skipRequest();",
@@ -979,6 +995,7 @@
                   "  if (pm.response.code !== 201) throw new Error('Expected 201; received ' + pm.response.code + '. Check the response body and this request prerequisites.');",
                   "});",
                   "if (pm.response.code === 201) {",
+                  "  pm.environment.set('idempotency_key', '');",
                   "  const body = pm.response.json();",
                   "  ",
                   "pm.test(\"authentication_id is a string\", function () { if (!(typeof body.authentication_id === 'string' && body.authentication_id.length > 0)) throw new Error(\"authentication_id is a string\"); });",
@@ -1003,6 +1020,11 @@
                     "key": "Content-Type",
                     "value": "application/json",
                     "type": "text"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{idempotency_key}}",
+                    "type": "text"
                   }
                 ],
                 "url": {
@@ -1014,10 +1036,10 @@
                     "authentication"
                   ]
                 },
-                "description": "Creates an authentication and saves authentication_id as a string. Set matching catalog IDs, choose a turnaround time and upload all required views first. Completion is asynchronous; use webhooks to track it.",
+                "description": "Creates an authentication and saves authentication_id. Set matching catalog IDs, choose a turnaround time and upload all required views first. A blank idempotency_key generates a key. A failed send keeps it for retrying the same submission. A 201 clears it. Clear it before sending a different submission. Leave expected_token_cost blank to omit it. After PRICE_CHANGED, confirm the new cost and retry with the same key. Track completion with the status request or webhooks.",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"authentication_set_id\": {{authentication_set_id}},\n  \"category_id\": {{category_id}},\n  \"brand_id\": {{brand_id}},\n  \"model_id\": {{model_id}},\n  \"turnaround_time_id\": {{turnaround_time_id}},\n  \"images\": {{images_json}},\n  \"user_custom_code\": {{user_custom_code_json}},\n  \"user_remark\": {{user_remark_json}}\n}",
+                  "raw": "{\n  \"authentication_set_id\": {{authentication_set_id}},\n  \"category_id\": {{category_id}},\n  \"brand_id\": {{brand_id}},\n  \"model_id\": {{model_id}},\n  \"turnaround_time_id\": {{turnaround_time_id}},\n  \"images\": {{images_json}},\n  \"user_custom_code\": {{user_custom_code_json}},\n  \"user_remark\": {{user_remark_json}}{{expected_token_cost_json}}\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -1033,7 +1055,62 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"authentication_id\": \"0123456789012345\",\n  \"authentication_token\": 2\n}"
+              "body": "{\n  \"authentication_id\": \"0123456789012345\"\n}"
+            },
+            {
+              "name": "201 idempotent replay (illustrative)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept-Language",
+                    "value": "{{language}}",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{idempotency_key}}",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{api_base_url}}/authentication",
+                  "host": [
+                    "{{api_base_url}}"
+                  ],
+                  "path": [
+                    "authentication"
+                  ]
+                },
+                "description": "Creates an authentication and saves authentication_id. Set matching catalog IDs, choose a turnaround time and upload all required views first. A blank idempotency_key generates a key. A failed send keeps it for retrying the same submission. A 201 clears it. Clear it before sending a different submission. Leave expected_token_cost blank to omit it. After PRICE_CHANGED, confirm the new cost and retry with the same key. Track completion with the status request or webhooks.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"authentication_set_id\": {{authentication_set_id}},\n  \"category_id\": {{category_id}},\n  \"brand_id\": {{brand_id}},\n  \"model_id\": {{model_id}},\n  \"turnaround_time_id\": {{turnaround_time_id}},\n  \"images\": {{images_json}},\n  \"user_custom_code\": {{user_custom_code_json}},\n  \"user_remark\": {{user_remark_json}}{{expected_token_cost_json}}\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                },
+                {
+                  "key": "Idempotent-Replayed",
+                  "value": "true"
+                }
+              ],
+              "body": "{\n  \"authentication_id\": \"0123456789012345\"\n}"
             },
             {
               "name": "403 invalid or missing developer credential (illustrative)",
@@ -1049,6 +1126,11 @@
                     "key": "Content-Type",
                     "value": "application/json",
                     "type": "text"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{idempotency_key}}",
+                    "type": "text"
                   }
                 ],
                 "url": {
@@ -1060,10 +1142,10 @@
                     "authentication"
                   ]
                 },
-                "description": "Creates an authentication and saves authentication_id as a string. Set matching catalog IDs, choose a turnaround time and upload all required views first. Completion is asynchronous; use webhooks to track it.",
+                "description": "Creates an authentication and saves authentication_id. Set matching catalog IDs, choose a turnaround time and upload all required views first. A blank idempotency_key generates a key. A failed send keeps it for retrying the same submission. A 201 clears it. Clear it before sending a different submission. Leave expected_token_cost blank to omit it. After PRICE_CHANGED, confirm the new cost and retry with the same key. Track completion with the status request or webhooks.",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"authentication_set_id\": {{authentication_set_id}},\n  \"category_id\": {{category_id}},\n  \"brand_id\": {{brand_id}},\n  \"model_id\": {{model_id}},\n  \"turnaround_time_id\": {{turnaround_time_id}},\n  \"images\": {{images_json}},\n  \"user_custom_code\": {{user_custom_code_json}},\n  \"user_remark\": {{user_remark_json}}\n}",
+                  "raw": "{\n  \"authentication_set_id\": {{authentication_set_id}},\n  \"category_id\": {{category_id}},\n  \"brand_id\": {{brand_id}},\n  \"model_id\": {{model_id}},\n  \"turnaround_time_id\": {{turnaround_time_id}},\n  \"images\": {{images_json}},\n  \"user_custom_code\": {{user_custom_code_json}},\n  \"user_remark\": {{user_remark_json}}{{expected_token_cost_json}}\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -1095,6 +1177,11 @@
                     "key": "Content-Type",
                     "value": "application/json",
                     "type": "text"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{idempotency_key}}",
+                    "type": "text"
                   }
                 ],
                 "url": {
@@ -1106,10 +1193,10 @@
                     "authentication"
                   ]
                 },
-                "description": "Creates an authentication and saves authentication_id as a string. Set matching catalog IDs, choose a turnaround time and upload all required views first. Completion is asynchronous; use webhooks to track it.",
+                "description": "Creates an authentication and saves authentication_id. Set matching catalog IDs, choose a turnaround time and upload all required views first. A blank idempotency_key generates a key. A failed send keeps it for retrying the same submission. A 201 clears it. Clear it before sending a different submission. Leave expected_token_cost blank to omit it. After PRICE_CHANGED, confirm the new cost and retry with the same key. Track completion with the status request or webhooks.",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"authentication_set_id\": {{authentication_set_id}},\n  \"category_id\": {{category_id}},\n  \"brand_id\": {{brand_id}},\n  \"model_id\": {{model_id}},\n  \"turnaround_time_id\": {{turnaround_time_id}},\n  \"images\": {{images_json}},\n  \"user_custom_code\": {{user_custom_code_json}},\n  \"user_remark\": {{user_remark_json}}\n}",
+                  "raw": "{\n  \"authentication_set_id\": {{authentication_set_id}},\n  \"category_id\": {{category_id}},\n  \"brand_id\": {{brand_id}},\n  \"model_id\": {{model_id}},\n  \"turnaround_time_id\": {{turnaround_time_id}},\n  \"images\": {{images_json}},\n  \"user_custom_code\": {{user_custom_code_json}},\n  \"user_remark\": {{user_remark_json}}{{expected_token_cost_json}}\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -1126,6 +1213,163 @@
                 }
               ],
               "body": "{\n  \"errors\": [\n    {\n      \"id\": \"INVALID_REQUEST\",\n      \"message\": \"The request does not meet the endpoint prerequisites.\",\n      \"code\": 400\n    }\n  ]\n}"
+            },
+            {
+              "name": "409 idempotency key reused with different input (illustrative)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept-Language",
+                    "value": "{{language}}",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{idempotency_key}}",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{api_base_url}}/authentication",
+                  "host": [
+                    "{{api_base_url}}"
+                  ],
+                  "path": [
+                    "authentication"
+                  ]
+                },
+                "description": "Creates an authentication and saves authentication_id. Set matching catalog IDs, choose a turnaround time and upload all required views first. A blank idempotency_key generates a key. A failed send keeps it for retrying the same submission. A 201 clears it. Clear it before sending a different submission. Leave expected_token_cost blank to omit it. After PRICE_CHANGED, confirm the new cost and retry with the same key. Track completion with the status request or webhooks.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"authentication_set_id\": {{authentication_set_id}},\n  \"category_id\": {{category_id}},\n  \"brand_id\": {{brand_id}},\n  \"model_id\": {{model_id}},\n  \"turnaround_time_id\": {{turnaround_time_id}},\n  \"images\": {{images_json}},\n  \"user_custom_code\": {{user_custom_code_json}},\n  \"user_remark\": {{user_remark_json}}{{expected_token_cost_json}}\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"errors\": [\n    {\n      \"id\": \"IDEMPOTENCY_KEY_REUSED\",\n      \"message\": \"This idempotency key has already been used with a different request.\",\n      \"code\": 409\n    }\n  ]\n}"
+            },
+            {
+              "name": "409 token cost changed (illustrative)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept-Language",
+                    "value": "{{language}}",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{idempotency_key}}",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{api_base_url}}/authentication",
+                  "host": [
+                    "{{api_base_url}}"
+                  ],
+                  "path": [
+                    "authentication"
+                  ]
+                },
+                "description": "Creates an authentication and saves authentication_id. Set matching catalog IDs, choose a turnaround time and upload all required views first. A blank idempotency_key generates a key. A failed send keeps it for retrying the same submission. A 201 clears it. Clear it before sending a different submission. Leave expected_token_cost blank to omit it. After PRICE_CHANGED, confirm the new cost and retry with the same key. Track completion with the status request or webhooks.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"authentication_set_id\": {{authentication_set_id}},\n  \"category_id\": {{category_id}},\n  \"brand_id\": {{brand_id}},\n  \"model_id\": {{model_id}},\n  \"turnaround_time_id\": {{turnaround_time_id}},\n  \"images\": {{images_json}},\n  \"user_custom_code\": {{user_custom_code_json}},\n  \"user_remark\": {{user_remark_json}},\n  \"expected_token_cost\": 2\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"errors\": [\n    {\n      \"id\": \"PRICE_CHANGED\",\n      \"message\": \"The token cost has changed. Confirm the current cost and try again.\",\n      \"code\": 409,\n      \"details\": {\n        \"token_cost\": 3\n      }\n    }\n  ]\n}"
+            },
+            {
+              "name": "503 service busy, retry with the same key (illustrative)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept-Language",
+                    "value": "{{language}}",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{idempotency_key}}",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{api_base_url}}/authentication",
+                  "host": [
+                    "{{api_base_url}}"
+                  ],
+                  "path": [
+                    "authentication"
+                  ]
+                },
+                "description": "Creates an authentication and saves authentication_id. Set matching catalog IDs, choose a turnaround time and upload all required views first. A blank idempotency_key generates a key. A failed send keeps it for retrying the same submission. A 201 clears it. Clear it before sending a different submission. Leave expected_token_cost blank to omit it. After PRICE_CHANGED, confirm the new cost and retry with the same key. Track completion with the status request or webhooks.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"authentication_set_id\": {{authentication_set_id}},\n  \"category_id\": {{category_id}},\n  \"brand_id\": {{brand_id}},\n  \"model_id\": {{model_id}},\n  \"turnaround_time_id\": {{turnaround_time_id}},\n  \"images\": {{images_json}},\n  \"user_custom_code\": {{user_custom_code_json}},\n  \"user_remark\": {{user_remark_json}}{{expected_token_cost_json}}\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Service Unavailable",
+              "code": 503,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                },
+                {
+                  "key": "Retry-After",
+                  "value": "1"
+                }
+              ],
+              "body": "{\n  \"errors\": [\n    {\n      \"id\": \"BUSY\",\n      \"message\": \"The service is busy. Please try again.\",\n      \"code\": 503\n    }\n  ]\n}"
             }
           ]
         }
@@ -2783,6 +3027,507 @@
                 }
               ],
               "body": "{\n  \"errors\": [\n    {\n      \"id\": \"INVALID_REQUEST\",\n      \"message\": \"The request does not meet the endpoint prerequisites.\",\n      \"code\": 400\n    }\n  ]\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "07 - Authentication status and list",
+      "description": "Read the status of a single authentication or page through API-created authentications.",
+      "item": [
+        {
+          "name": "Get authentication status",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept-Language",
+                "value": "{{language}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{api_base_url}}/authentication/{{authentication_id}}/status",
+              "host": [
+                "{{api_base_url}}"
+              ],
+              "path": [
+                "authentication",
+                "{{authentication_id}}",
+                "status"
+              ]
+            },
+            "description": "Reads the current status of an authentication under this account in any state without marking its messages as read. A pending image request includes photo_slots when matching slots are available. certificate_pdf_url can be null. certificate_url is only returned in Production for Authentic or Replica results."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "",
+                  "if (!String(pm.environment.get('authentication_id') || '').trim()) {",
+                  "  throw new Error('Set authentication_id in the selected environment. See this request description.');",
+                  "}",
+                  "} catch (error) {",
+                  "  console.error(error.message);",
+                  "  pm.execution.skipRequest();",
+                  "  throw error;",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is 200', function () {",
+                  "  if (pm.response.code !== 200) throw new Error('Expected 200; received ' + pm.response.code + '. Check the response body and this request prerequisites.');",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  const body = pm.response.json();",
+                  "  ",
+                  "pm.test(\"authentication_id is a string\", function () { if (!(typeof body.authentication_id === 'string' && body.authentication_id.length > 0)) throw new Error(\"authentication_id is a string\"); });",
+                  "if (typeof body.authentication_id === 'string') pm.environment.set('authentication_id', body.authentication_id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "200 checker_pending (illustrative)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept-Language",
+                    "value": "{{language}}",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{api_base_url}}/authentication/{{authentication_id}}/status",
+                  "host": [
+                    "{{api_base_url}}"
+                  ],
+                  "path": [
+                    "authentication",
+                    "{{authentication_id}}",
+                    "status"
+                  ]
+                },
+                "description": "Reads the current status of an authentication under this account in any state without marking its messages as read. A pending image request includes photo_slots when matching slots are available. certificate_pdf_url can be null. certificate_url is only returned in Production for Authentic or Replica results."
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"authentication_id\": \"0123456789012345\",\n  \"status\": \"checker_pending\",\n  \"result\": null,\n  \"action_required\": null,\n  \"photo_request\": null,\n  \"token_cost\": 2,\n  \"refunded\": false,\n  \"turnaround_minutes\": 1440,\n  \"expected_by\": \"2026-01-02T00:00:00.000Z\",\n  \"delayed\": false,\n  \"item\": \"Example item\",\n  \"category_id\": 1,\n  \"brand_id\": 1,\n  \"model_id\": 1,\n  \"user_custom_code\": \"postman-demo\",\n  \"created_at\": \"2026-01-01T00:00:00.000Z\",\n  \"updated_at\": \"2026-01-01T00:00:00.000Z\",\n  \"completed_at\": null,\n  \"certificate_pdf_url\": null\n}"
+            },
+            {
+              "name": "200 user_pending with an image request (illustrative)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept-Language",
+                    "value": "{{language}}",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{api_base_url}}/authentication/{{authentication_id}}/status",
+                  "host": [
+                    "{{api_base_url}}"
+                  ],
+                  "path": [
+                    "authentication",
+                    "{{authentication_id}}",
+                    "status"
+                  ]
+                },
+                "description": "Reads the current status of an authentication under this account in any state without marking its messages as read. A pending image request includes photo_slots when matching slots are available. certificate_pdf_url can be null. certificate_url is only returned in Production for Authentic or Replica results."
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"authentication_id\": \"0123456789012345\",\n  \"status\": \"user_pending\",\n  \"result\": null,\n  \"action_required\": \"upload_photos\",\n  \"photo_request\": {\n    \"id\": 1,\n    \"type\": \"image\",\n    \"remark\": \"Please upload a close-up of the inside label.\",\n    \"required_parts\": [\n      \"Inside label\"\n    ],\n    \"example_image_urls\": [\n      \"https://example.com/inside-label.jpg\"\n    ],\n    \"photo_slots\": [\n      {\n        \"photo_slot_id\": 1,\n        \"title\": \"Inside label\",\n        \"example_image_url\": \"https://example.com/inside-label.jpg\"\n      }\n    ],\n    \"requested_at\": \"2026-01-01T01:00:00.000Z\"\n  },\n  \"token_cost\": 2,\n  \"refunded\": false,\n  \"turnaround_minutes\": 1440,\n  \"expected_by\": \"2026-01-02T00:00:00.000Z\",\n  \"delayed\": false,\n  \"item\": \"Example item\",\n  \"category_id\": 1,\n  \"brand_id\": 1,\n  \"model_id\": 1,\n  \"user_custom_code\": \"postman-demo\",\n  \"created_at\": \"2026-01-01T00:00:00.000Z\",\n  \"updated_at\": \"2026-01-01T01:00:00.000Z\",\n  \"completed_at\": null,\n  \"certificate_pdf_url\": null\n}"
+            },
+            {
+              "name": "200 completed authentic (illustrative)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept-Language",
+                    "value": "{{language}}",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{api_base_url}}/authentication/{{authentication_id}}/status",
+                  "host": [
+                    "{{api_base_url}}"
+                  ],
+                  "path": [
+                    "authentication",
+                    "{{authentication_id}}",
+                    "status"
+                  ]
+                },
+                "description": "Reads the current status of an authentication under this account in any state without marking its messages as read. A pending image request includes photo_slots when matching slots are available. certificate_pdf_url can be null. certificate_url is only returned in Production for Authentic or Replica results."
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"authentication_id\": \"0123456789012345\",\n  \"status\": \"completed\",\n  \"result\": \"authentic\",\n  \"action_required\": null,\n  \"photo_request\": null,\n  \"token_cost\": 2,\n  \"refunded\": false,\n  \"turnaround_minutes\": 1440,\n  \"expected_by\": \"2026-01-02T00:00:00.000Z\",\n  \"delayed\": false,\n  \"item\": \"Example item\",\n  \"category_id\": 1,\n  \"brand_id\": 1,\n  \"model_id\": 1,\n  \"user_custom_code\": \"postman-demo\",\n  \"created_at\": \"2026-01-01T00:00:00.000Z\",\n  \"updated_at\": \"2026-01-01T02:00:00.000Z\",\n  \"completed_at\": \"2026-01-01T02:00:00.000Z\",\n  \"certificate_pdf_url\": null\n}"
+            },
+            {
+              "name": "403 invalid or missing developer credential (illustrative)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept-Language",
+                    "value": "{{language}}",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{api_base_url}}/authentication/{{authentication_id}}/status",
+                  "host": [
+                    "{{api_base_url}}"
+                  ],
+                  "path": [
+                    "authentication",
+                    "{{authentication_id}}",
+                    "status"
+                  ]
+                },
+                "description": "Reads the current status of an authentication under this account in any state without marking its messages as read. A pending image request includes photo_slots when matching slots are available. certificate_pdf_url can be null. certificate_url is only returned in Production for Authentic or Replica results."
+              },
+              "status": "Forbidden",
+              "code": 403,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"errors\": [\n    {\n      \"id\": \"INVALID_PERMISSION\",\n      \"message\": \"You are not allowed to access the resources.\",\n      \"code\": 403\n    }\n  ]\n}"
+            },
+            {
+              "name": "404 authentication unavailable (illustrative)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept-Language",
+                    "value": "{{language}}",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{api_base_url}}/authentication/{{authentication_id}}/status",
+                  "host": [
+                    "{{api_base_url}}"
+                  ],
+                  "path": [
+                    "authentication",
+                    "{{authentication_id}}",
+                    "status"
+                  ]
+                },
+                "description": "Reads the current status of an authentication under this account in any state without marking its messages as read. A pending image request includes photo_slots when matching slots are available. certificate_pdf_url can be null. certificate_url is only returned in Production for Authentic or Replica results."
+              },
+              "status": "Not Found",
+              "code": 404,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"errors\": [\n    {\n      \"id\": \"NOT_FOUND\",\n      \"message\": \"The selected authentication is not available. Please select again.\",\n      \"code\": 404\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "List authentications",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept-Language",
+                "value": "{{language}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{api_base_url}}/authentication?$limit=20&$offset=0",
+              "host": [
+                "{{api_base_url}}"
+              ],
+              "path": [
+                "authentication"
+              ],
+              "query": [
+                {
+                  "key": "$limit",
+                  "value": "20",
+                  "description": "Page size from 1 to 50. Defaults to 20."
+                },
+                {
+                  "key": "$offset",
+                  "value": "0",
+                  "description": "Number of results to skip. Defaults to 0."
+                },
+                {
+                  "key": "status",
+                  "value": "checker_pending",
+                  "description": "Optional filter. Allowed values are checker_pending, user_pending, completed and cancelled.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Lists authentications created through the API or Web Submission under this account, newest first. Enable the optional status query parameter to filter. If has_more is true, increase $offset by $limit to get the next page."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is 200', function () {",
+                  "  if (pm.response.code !== 200) throw new Error('Expected 200; received ' + pm.response.code + '. Check the response body and this request prerequisites.');",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"data is an array\", function () { if (!Array.isArray(body.data)) throw new Error(\"data is an array\"); });",
+                  "  pm.test(\"has_more is a boolean\", function () { if (typeof body.has_more !== \"boolean\") throw new Error(\"has_more is a boolean\"); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "200 page with more results (illustrative)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept-Language",
+                    "value": "{{language}}",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{api_base_url}}/authentication?$limit=1&$offset=0",
+                  "host": [
+                    "{{api_base_url}}"
+                  ],
+                  "path": [
+                    "authentication"
+                  ],
+                  "query": [
+                    {
+                      "key": "$limit",
+                      "value": "1",
+                      "description": "Page size from 1 to 50. Defaults to 20."
+                    },
+                    {
+                      "key": "$offset",
+                      "value": "0",
+                      "description": "Number of results to skip. Defaults to 0."
+                    },
+                    {
+                      "key": "status",
+                      "value": "checker_pending",
+                      "description": "Optional filter. Allowed values are checker_pending, user_pending, completed and cancelled.",
+                      "disabled": true
+                    }
+                  ]
+                },
+                "description": "Lists authentications created through the API or Web Submission under this account, newest first. Enable the optional status query parameter to filter. If has_more is true, increase $offset by $limit to get the next page."
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": [\n    {\n      \"authentication_id\": \"0123456789012345\",\n      \"status\": \"checker_pending\",\n      \"result\": null,\n      \"action_required\": null,\n      \"item\": \"Example item\",\n      \"token_cost\": 2,\n      \"user_custom_code\": \"postman-demo\",\n      \"created_at\": \"2026-01-01T00:00:00.000Z\",\n      \"updated_at\": \"2026-01-01T00:00:00.000Z\",\n      \"expected_by\": \"2026-01-02T00:00:00.000Z\"\n    }\n  ],\n  \"limit\": 1,\n  \"offset\": 0,\n  \"has_more\": true\n}"
+            },
+            {
+              "name": "200 empty list (illustrative)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept-Language",
+                    "value": "{{language}}",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{api_base_url}}/authentication?$limit=20&$offset=0",
+                  "host": [
+                    "{{api_base_url}}"
+                  ],
+                  "path": [
+                    "authentication"
+                  ],
+                  "query": [
+                    {
+                      "key": "$limit",
+                      "value": "20",
+                      "description": "Page size from 1 to 50. Defaults to 20."
+                    },
+                    {
+                      "key": "$offset",
+                      "value": "0",
+                      "description": "Number of results to skip. Defaults to 0."
+                    },
+                    {
+                      "key": "status",
+                      "value": "checker_pending",
+                      "description": "Optional filter. Allowed values are checker_pending, user_pending, completed and cancelled.",
+                      "disabled": true
+                    }
+                  ]
+                },
+                "description": "Lists authentications created through the API or Web Submission under this account, newest first. Enable the optional status query parameter to filter. If has_more is true, increase $offset by $limit to get the next page."
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": [],\n  \"limit\": 20,\n  \"offset\": 0,\n  \"has_more\": false\n}"
+            },
+            {
+              "name": "400 invalid limit (illustrative)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept-Language",
+                    "value": "{{language}}",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{api_base_url}}/authentication?$limit=51&$offset=0",
+                  "host": [
+                    "{{api_base_url}}"
+                  ],
+                  "path": [
+                    "authentication"
+                  ],
+                  "query": [
+                    {
+                      "key": "$limit",
+                      "value": "51",
+                      "description": "Page size from 1 to 50. Defaults to 20."
+                    },
+                    {
+                      "key": "$offset",
+                      "value": "0",
+                      "description": "Number of results to skip. Defaults to 0."
+                    },
+                    {
+                      "key": "status",
+                      "value": "checker_pending",
+                      "description": "Optional filter. Allowed values are checker_pending, user_pending, completed and cancelled.",
+                      "disabled": true
+                    }
+                  ]
+                },
+                "description": "Lists authentications created through the API or Web Submission under this account, newest first. Enable the optional status query parameter to filter. If has_more is true, increase $offset by $limit to get the next page."
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"errors\": [\n    {\n      \"id\": \"VALIDATION_ERROR\",\n      \"message\": \"\\\"$limit\\\" must be less than or equal to 50\",\n      \"code\": 400\n    }\n  ]\n}"
+            },
+            {
+              "name": "403 invalid or missing developer credential (illustrative)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept-Language",
+                    "value": "{{language}}",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{api_base_url}}/authentication?$limit=20&$offset=0",
+                  "host": [
+                    "{{api_base_url}}"
+                  ],
+                  "path": [
+                    "authentication"
+                  ],
+                  "query": [
+                    {
+                      "key": "$limit",
+                      "value": "20",
+                      "description": "Page size from 1 to 50. Defaults to 20."
+                    },
+                    {
+                      "key": "$offset",
+                      "value": "0",
+                      "description": "Number of results to skip. Defaults to 0."
+                    },
+                    {
+                      "key": "status",
+                      "value": "checker_pending",
+                      "description": "Optional filter. Allowed values are checker_pending, user_pending, completed and cancelled.",
+                      "disabled": true
+                    }
+                  ]
+                },
+                "description": "Lists authentications created through the API or Web Submission under this account, newest first. Enable the optional status query parameter to filter. If has_more is true, increase $offset by $limit to get the next page."
+              },
+              "status": "Forbidden",
+              "code": 403,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"errors\": [\n    {\n      \"id\": \"INVALID_PERMISSION\",\n      \"message\": \"You are not allowed to access the resources.\",\n      \"code\": 403\n    }\n  ]\n}"
             }
           ]
         }
