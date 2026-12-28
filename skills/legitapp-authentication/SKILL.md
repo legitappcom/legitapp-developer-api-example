@@ -74,7 +74,7 @@ Photos with a long edge below 1,600 px receive a `LOW_RESOLUTION` warning. Ask f
 
 1. Show the turnaround options with their `token_cost`, and let the user choose. Call `get_token_balance` to check that the balance is enough.
 2. Summarize the item, the number of photos, the turnaround time and the cost. Wait for a clear yes.
-3. Call `submit_authentication` with the approved cost in `expected_token_cost`, a new `idempotency_key`, and the matching `photo_slot_id` for each photo.
+3. Call `submit_authentication` with the approved cost in `expected_token_cost`, a new `idempotency_key`, and a `photo_slot_id` for every photo. For an extra photo, use the closest slot.
 4. Give the user the `authentication_id` and the time in `expected_by`.
 
 | Error | What to do |
@@ -98,7 +98,7 @@ When `status` is:
 - **`awaiting_upload`**: the user has not submitted photos through the link yet. If `expires_at` has passed, offer a new link.
 - **`checker_pending`**: the review is in progress.
 - **`user_pending`**: check `action_required`.
-  - `upload_photos`: ask the user for the photos described in `photo_request`, upload them with the script or from public URLs as in step 3, then call `add_photos` with the `photo_request.id`. There is no extra charge. Never create a new upload link for extra photos: it starts a second, paid authentication. If you cannot get the files or public URLs and the authentication came from an upload link, ask the user to open the same link again before it expires.
+  - `upload_photos`: ask the user for the photos described in `photo_request`, upload them with the script or from public URLs as in step 3, then call `add_photos` with the `photo_request.id`. If `photo_request` lists `photo_slots`, set `photo_slot_id` on every photo. If none matches a photo, use the closest one. There is no extra charge. Never create a new upload link for extra photos: it starts a second, paid authentication. If you cannot get the files or public URLs and the authentication came from an upload link, ask the user to open the same link again before it expires.
   - `unsupported_request`: the authenticators asked for a video, which cannot be sent here. Ask the user to contact LegitApp.
 - **`completed`**: report the result.
 - **`cancelled`**: tell the user that no result will be given.
