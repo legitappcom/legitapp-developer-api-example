@@ -183,7 +183,7 @@ test('returns server-side rejections and LOW_RESOLUTION warnings without exposin
     onCall({ name, args, success }) {
       if (name !== 'register_photos') return false;
       const [bad, good] = args.file_names;
-      success({ photos: [registered(good, ['LOW_RESOLUTION'])], rejected: [rejected(bad, 'IMAGE_TOO_SMALL')] });
+      success({ photos: [registered(good, ['LOW_RESOLUTION'])], rejected: [rejected(bad, 'IMAGE_INVALID')] });
       return true;
     },
   });
@@ -193,7 +193,7 @@ test('returns server-side rejections and LOW_RESOLUTION warnings without exposin
   assert.equal(code, 1);
   assert.equal(output.photos[0].path, b);
   assert.deepEqual(output.photos[0].warnings, ['LOW_RESOLUTION']);
-  assert.deepEqual(output.rejected, [{ path: a, error_code: 'IMAGE_TOO_SMALL', message: 'The image resolution is too small.' }]);
+  assert.deepEqual(output.rejected, [{ path: a, error_code: 'IMAGE_INVALID', message: 'The server could not read the photo as a JPEG or PNG.' }]);
 });
 
 test('reports an invalid response when registration omits a photo', async t => {

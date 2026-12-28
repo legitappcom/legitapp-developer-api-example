@@ -32,7 +32,7 @@ Call `get_requirements`. Then tell the user which photos to take, using each slo
 - Every slot with `required: true` needs a photo. A submission needs 6–30 photos in total.
 - Slots with `box_related: true` show the original box or something that comes with it. They are never required. Ask whether the user has the box. If not, skip these slots and continue.
 - Ask for original JPEG or PNG photos, up to 10 MiB each. In chat apps, sending the photo as a file avoids compression.
-- The long edge must be at least 800 px. 1,600 px or more is recommended.
+- A long edge of at least 1,600 px is recommended.
 - Photos should be sharp, well lit and show one view each.
 
 Look at each photo before you upload it. If it is blurred or shows the wrong part, ask for another one.
@@ -50,7 +50,7 @@ It prints one JSON object:
 ```json
 {
   "photos": [{ "path": "photo1.jpg", "image_url": "https://...", "width": 3024, "height": 4032, "warnings": [] }],
-  "rejected": [{ "path": "photo2.jpg", "error_code": "IMAGE_TOO_SMALL", "message": "..." }]
+  "rejected": [{ "path": "photo2.jpg", "error_code": "IMAGE_INVALID", "message": "..." }]
 }
 ```
 
@@ -60,7 +60,7 @@ It prints one JSON object:
 | `1` | Some photos were not uploaded. Read each `error_code` in `rejected`. |
 | `2` | The upload stopped early, for example because of the setup. Read the message. Photos listed in `photos` can still be used. |
 
-For `IMAGE_INVALID`, `IMAGE_TOO_SMALL`, `IMAGE_TOO_LARGE` and `FILE_UNREADABLE`, ask the user for another file. For any other code, the photo itself may be fine: run the script again with only those paths.
+For `IMAGE_INVALID`, `IMAGE_TOO_LARGE` and `FILE_UNREADABLE`, ask the user for another file. For any other code, the photo itself may be fine: run the script again with only those paths.
 
 Use the script instead of `create_photo_uploads`, which requires you to copy long form fields by hand.
 
@@ -68,7 +68,7 @@ Use the script instead of `create_photo_uploads`, which requires you to copy lon
 
 **You have neither.** Call `create_upload_link` and send the link to the user. They choose the item and upload the photos on that page. The account is charged when they submit, and the cheapest standard turnaround applies. Before you send the link, tell the user this, give the `token_cost` options from `get_requirements` if you know the item, and get a clear yes. Then go to step 5.
 
-If a photo has the `LOW_RESOLUTION` warning, ask for the original once. If the user does not have it, you can continue.
+Photos with a long edge below 1,600 px receive a `LOW_RESOLUTION` warning. Ask for the original once. If the user does not have it, you can continue.
 
 ## 4. Confirm and submit
 

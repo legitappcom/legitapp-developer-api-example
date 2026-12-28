@@ -11,7 +11,6 @@ const jpeg = Buffer.from('ffd8ff', 'hex');
 const png = Buffer.from('89504e470d0a1a0a', 'hex');
 const serverMessages = new Map([
   ['IMAGE_INVALID', 'The server could not read the photo as a JPEG or PNG.'],
-  ['IMAGE_TOO_SMALL', 'The image resolution is too small.'],
   ['IMAGE_TOO_LARGE', 'The image must be between 1 byte and 10 MiB.'],
   ['UPLOAD_NOT_FOUND', 'The uploaded photo was not found.'],
   ['TIMEOUT', 'Photo registration timed out.'],
