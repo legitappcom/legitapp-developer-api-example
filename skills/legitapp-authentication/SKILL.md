@@ -89,13 +89,14 @@ Photos with a long edge below 1,600 px receive a `LOW_RESOLUTION` warning. Ask f
 
 If your client supports MCP Events, subscribe to `authentication.updated`. Otherwise, check with `get_authentication` every few minutes, or when the user asks. Do not submit again because the result is taking time.
 
-No event is sent when an upload link expires, and events stop after 60 days. If you are still waiting then, check with `get_authentication` and, for a link, compare `expires_at` with the current time.
+No event is sent when an upload link expires, and events stop after 60 days. If you are still waiting then, check with `get_authentication`.
 
 After the developer key is rotated, call `events/subscribe` again immediately with the new key and the last `cursor` you received. Deliveries for the old key stop without a notice.
 
 When `status` is:
 
-- **`awaiting_upload`**: the user has not submitted photos through the link yet. If `expires_at` has passed, offer a new link.
+- **`awaiting_upload`**: the user has not submitted photos through the link yet. The link works until `expires_at`.
+- **`expired`**: the link was not used in time and no longer accepts photos. Ask whether the user still wants to submit. If so, follow step 3 again before you create a new link, including the cost and a clear yes.
 - **`checker_pending`**: the review is in progress.
 - **`user_pending`**: check `action_required`.
   - `upload_photos`: ask the user for the photos described in `photo_request`, upload them with the script or from public URLs as in step 3, then call `add_photos` with the `photo_request.id`. If `photo_request` lists `photo_slots`, set `photo_slot_id` on every photo. If none matches a photo, use the closest one. There is no extra charge. Never create a new upload link for extra photos: it starts a second, paid authentication. If you cannot get the files or public URLs and the authentication came from an upload link, ask the user to open the same link again before it expires.
@@ -113,4 +114,4 @@ Call `cancel_authentication` only when the user asks for it. It works only while
 | `replica` | LegitApp's authenticators found the item to be a replica. |
 | `inconclusive` | The authenticators could not reach a conclusion from the photos. This does not mean the item is a replica. Say so, and mention a refund only if `refunded` is `true`. |
 
-Include `certificate_url` when it is present.
+Include `certificate_url` when it is present. Sandbox does not return one.
