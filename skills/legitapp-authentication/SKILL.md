@@ -66,7 +66,7 @@ Use the script instead of `create_photo_uploads`, which requires you to copy lon
 
 **You have public image URLs.** Call `import_photos_from_urls`, up to 6 URLs per call.
 
-**You have neither.** Call `create_upload_link` and send the link to the user. They choose the item and upload the photos on that page. The account is charged when they submit, and the cheapest standard turnaround applies. Before you send the link, tell the user this, give the `token_cost` options from `get_requirements` if you know the item, and get a clear yes. Then go to step 5.
+**You have neither.** Call `create_upload_link` and send the link to the user. They choose the item and upload the photos on that page. The account is charged when they submit, and the cheapest standard turnaround applies. The price is the one in effect when they submit, so it can differ from today's quote. Before you send the link, tell the user this and give the `token_cost` options from `get_requirements`. If you do not know the item, say that the cost depends on the item they choose. Get a clear yes, then go to step 5.
 
 Photos with a long edge below 1,600 px receive a `LOW_RESOLUTION` warning. Ask for the original once. If the user does not have it, you can continue.
 
@@ -83,6 +83,7 @@ Photos with a long edge below 1,600 px receive a `LOW_RESOLUTION` warning. Ask f
 | `MISSING_REQUIRED_PHOTOS` | Ask for the photos in `details.missing`. |
 | `INSUFFICIENT_BALANCE` | In Production, give the user `details.top_up_url`. Do not top up for them. The link does not apply to Sandbox; ask LegitApp for test tokens there. |
 | `DAILY_LIMIT_REACHED` | Tell the user when the limit resets. |
+| `IDEMPOTENCY_KEY_REUSED` | An earlier submission with this key succeeded. Find it with `list_authentications`. Do not submit the same item again with a new key. |
 | Timeout, `BUSY` or `INTERNAL_ERROR` | Submit again with the same `idempotency_key` and the same input. The user is not charged twice. |
 
 ## 5. Wait for the result
@@ -95,7 +96,7 @@ After the developer key is rotated, call `events/subscribe` again immediately wi
 
 When `status` is:
 
-- **`awaiting_upload`**: the user has not submitted photos through the link yet. The link works until `expires_at`.
+- **`awaiting_upload`**: the user has not submitted photos through the link yet. The link works until `expires_at`. If the user sends you the photos instead, call `get_authentication` again just before you submit them. Continue only if the status is still `awaiting_upload` or `expired`, and tell the user not to use the link as well, because that would be a second charge.
 - **`expired`**: the link was not used in time and no longer accepts photos. Ask whether the user still wants to submit. If so, follow step 3 again before you create a new link, including the cost and a clear yes.
 - **`checker_pending`**: the review is in progress.
 - **`user_pending`**: check `action_required`.
